@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>代理IP设计器</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <main class="card">
+        <header class="topbar">
+            <div class="brand">
+                <svg class="mark" viewBox="0 0 128 128" aria-hidden="true">
+                    <defs>
+                        <linearGradient id="mkGrad" gradientUnits="userSpaceOnUse" x1="18" y1="70" x2="112" y2="30">
+                            <stop offset="0" stop-color="#0964FC"></stop>
+                            <stop offset="0.45" stop-color="#1A92FE"></stop>
+                            <stop offset="1" stop-color="#3AE0FF"></stop>
+                        </linearGradient>
+                        <filter id="mkBlur" x="-40%" y="-70%" width="180%" height="240%">
+                            <feGaussianBlur stdDeviation="0.7"></feGaussianBlur>
+                        </filter>
+                    </defs>
+                    <ellipse cx="60" cy="102" rx="32" ry="5.4" fill="#A8D0FD" filter="url(#mkBlur)"></ellipse>
+                    <path fill="url(#mkGrad)" d="M 29.21 61.78 A 33.00 33.00 0 1 1 78.79 61.78 L 54.00 90.00 Z"></path>
+                    <circle cx="54" cy="40" r="19.2" fill="#FFFFFF"></circle>
+                    <path fill="#0556EE" fill-rule="evenodd" transform="translate(54.00,39.70) scale(0.01542,-0.01542) translate(-1168.50,-733.00)" d="M168 1466H622V0H168Z"></path>
+                    <path fill="#0556EE" fill-rule="evenodd" transform="translate(54.00,39.70) scale(0.01542,-0.01542) translate(-391.50,-733.00)" d="M148 1466H901Q1147 1466 1269.5 1349.0Q1392 1232 1392 1016Q1392 794 1258.5 669.0Q1125 544 851 544H603V0H148ZM603 841H714Q845 841 898.0 886.5Q951 932 951 1003Q951 1072 905.0 1120.0Q859 1168 732 1168H603Z"></path>
+                    <path fill="url(#mkGrad)" stroke="#FFFFFF" stroke-width="3.8" stroke-linejoin="round" stroke-linecap="round" d="M 80.37 56.40 L 83.16 52.69 L 90.01 55.52 L 89.35 60.13 L 89.87 60.65 L 94.48 59.99 L 97.31 66.84 L 93.60 69.63 L 93.60 70.37 L 97.31 73.16 L 94.48 80.01 L 89.87 79.35 L 89.35 79.87 L 90.01 84.48 L 83.16 87.31 L 80.37 83.60 L 79.63 83.60 L 76.84 87.31 L 69.99 84.48 L 70.65 79.87 L 70.13 79.35 L 65.52 80.01 L 62.69 73.16 L 66.40 70.37 L 66.40 69.63 L 62.69 66.84 L 65.52 59.99 L 70.13 60.65 L 70.65 60.13 L 69.99 55.52 L 76.84 52.69 L 79.63 56.40 Z"></path>
+                    <circle cx="80" cy="70" r="6.2" fill="#FFFFFF"></circle>
+                </svg>
+                <h1>代理IP设计器</h1>
+            </div>
+            <button type="button" id="settingsGear" class="gear" disabled aria-disabled="true" aria-label="设置，暂不可用">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path fill="currentColor" d="M19.14 12.94c.04-.31.06-.63.06-.94s-.02-.63-.06-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.2 7.2 0 0 0-1.63-.94l-.36-2.54a.5.5 0 0 0-.5-.42h-3.84a.5.5 0 0 0-.5.42l-.36 2.54c-.58.22-1.12.54-1.63.94l-2.39-.96a.5.5 0 0 0-.6.22L2.71 8.84a.5.5 0 0 0 .12.64l2.03 1.58c-.04.31-.06.63-.06.94s.02.63.06.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.13.22.4.31.6.22l2.39-.96c.51.4 1.05.72 1.63.94l.36 2.54c.05.24.26.42.5.42h3.84c.24 0 .45-.18.5-.42l.36-2.54c.58-.22 1.12-.54 1.63-.94l2.39.96c.22.09.47 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7z"></path>
+                </svg>
+            </button>
+        </header>
+
+        <div class="columns">
+            <section class="pane" aria-label="设置代理">
+                <div class="tabs" role="tablist" aria-label="功能">
+                    <button type="button" class="tab" id="tabSettings" role="tab" aria-selected="true">
+                        <svg viewBox="0 0 16 16" aria-hidden="true">
+                            <path fill="currentColor" d="M8 .7 9.15 5.3 13.8 6.45 9.15 7.6 8 12.2 6.85 7.6 2.2 6.45 6.85 5.3 8 .7z"></path>
+                            <path fill="currentColor" d="m12.15 9.15.55 1.85 1.85.55-1.85.55-.55 1.85-.55-1.85-1.85-.55 1.85-.55.55-1.85z"></path>
+                        </svg>
+                        设置代理
+                    </button>
+                    <button type="button" class="tab" id="tabList" role="tab" aria-selected="false">
+                        <svg viewBox="0 0 16 16" aria-hidden="true">
+                            <path fill="currentColor" d="M2 3h2v2H2V3zm3.2 0H14v2H5.2V3zM2 7h2v2H2V7zm3.2 0H14v2H5.2V7zM2 11h2v2H2v-2zm3.2 0H14v2H5.2v-2z"></path>
+                        </svg>
+                        代理IP列表
+                    </button>
+                </div>
+
+                <div class="form">
+                    <div class="field">
+                        <label class="field-label" for="proxyIP">代理IP</label>
+                        <input type="text" id="proxyIP" placeholder="请输入代理IP地址，如：192.168.1.100" autocomplete="off" autocapitalize="off" spellcheck="false">
+                    </div>
+                    <div class="field">
+                        <label class="field-label" for="proxyPort">端口</label>
+                        <input type="text" id="proxyPort" placeholder="41128" inputmode="numeric" autocomplete="off" spellcheck="false">
+                    </div>
+                    <div class="field">
+                        <span class="field-label" id="schemeLabel">代理类型</span>
+                        <div id="schemeGroup" class="schemes" role="radiogroup" aria-labelledby="schemeLabel">
+                            <button type="button" class="scheme" role="radio" data-scheme="http" aria-checked="true">HTTP</button>
+                            <button type="button" class="scheme" role="radio" data-scheme="https" aria-checked="false">HTTPS</button>
+                            <button type="button" class="scheme" role="radio" data-scheme="socks5" aria-checked="false">SOCKS5</button>
+                        </div>
+                    </div>
+                    <div class="field">
+                        <span class="field-label">认证信息</span>
+                        <div class="auth-line">
+                            <button type="button" id="authSwitch" class="switch" role="switch" aria-checked="true" aria-label="需要认证"></button>
+                            <span>需要认证</span>
+                        </div>
+                    </div>
+                    <div class="field" id="authFields">
+                        <span class="field-label" aria-hidden="true"></span>
+                        <div class="creds">
+                            <input type="text" id="proxyUsername" placeholder="用户名" aria-label="用户名" autocomplete="username" autocapitalize="off" spellcheck="false">
+                            <div class="secret">
+                                <input type="password" id="proxyPassword" placeholder="密码" aria-label="密码" autocomplete="current-password">
+                                <button type="button" id="togglePassword" class="reveal" aria-label="显示密码" aria-pressed="false">
+                                    <svg class="icon-show" viewBox="0 0 24 24" aria-hidden="true">
+                                        <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"></path>
+                                        <circle cx="12" cy="12" r="2.4"></circle>
+                                    </svg>
+                                    <svg class="icon-hide" viewBox="0 0 24 24" aria-hidden="true">
+                                        <path d="M3 3l18 18"></path>
+                                        <path d="M10.6 6.2A11 11 0 0 1 12 6c6.5 0 10 6 10 6a18 18 0 0 1-3.1 3.7"></path>
+                                        <path d="M6.2 6.8C3.7 8.5 2 12 2 12s3.5 6 10 6c1.2 0 2.4-.2 3.5-.6"></path>
+                                    </svg>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                    <button type="button" id="saveBtn">
+                        <svg viewBox="0 0 20 20" aria-hidden="true">
+                            <circle cx="10" cy="10" r="7.25" fill="none" stroke="currentColor" stroke-width="1.6"></circle>
+                            <path d="M6.4 10.2 8.7 12.5 13.6 7.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path>
+                        </svg>
+                        保存设置
+                    </button>
+                    <div id="statusMessage" class="status" role="status" aria-live="polite"></div>
+                </div>
+            </section>
+
+            <section class="pane pane-list" aria-label="代理IP列表">
+                <div class="list-head">
+                    <h2>代理IP列表</h2>
+                    <button type="button" id="refreshBtn" class="refresh">
+                        <svg viewBox="0 0 16 16" aria-hidden="true">
+                            <path d="M13 8a5 5 0 1 1-1.4-3.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"></path>
+                            <path d="M12.8 2.6v3.1H9.7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path>
+                        </svg>
+                        刷新
+                    </button>
+                </div>
+                <div id="proxyListPanel" class="list-panel" tabindex="-1">
+                    <div id="proxyList" class="list">
+                        <p class="empty">还没有保存的代理，请先在左侧保存设置</p>
+                    </div>
+                </div>
+                <div id="connectionBar" class="connection">
+                    <div class="connection-chip">
+                        <svg class="conn-check" viewBox="0 0 16 16" aria-hidden="true">
+                            <circle cx="8" cy="8" r="8" fill="#22C072"></circle>
+                            <path d="M4.6 8.2 6.8 10.4 11.4 5.8" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path>
+                        </svg>
+                        <span id="connectionText">未连接代理</span>
+                    </div>
+                    <button type="button" id="clearBtn">清除代理</button>
+                </div>
+            </section>
+        </div>
+    </main>
+    <script src="popup.js"></script>
+</body>
+</html>
