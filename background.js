@@ -1,6 +1,29 @@
 // 存储当前的代理设置（Service Worker 休眠后会丢失，需从 storage 恢复）
 let currentProxySettings = null;
 
+// 启用、清除和启动恢复串行执行，避免后完成的请求覆盖先完成的结果
+const proxyJobs = [];
+let proxyJobRunning = false;
+
+function enqueueProxyJob(job) {
+    proxyJobs.push(job);
+    if (!proxyJobRunning) {
+        runNextProxyJob();
+    }
+}
+
+function runNextProxyJob() {
+    const job = proxyJobs.shift();
+    if (!job) {
+        proxyJobRunning = false;
+        return;
+    }
+    proxyJobRunning = true;
+    job(function() {
+        runNextProxyJob();
+    });
+}
+
 // MV3 要求：事件监听器必须在 Service Worker 顶层同步注册，不能放在异步回调里
 function proxyCredentials(settings) {
     if (!settings) {
@@ -46,10 +69,16 @@ chrome.webRequest.onAuthRequired.addListener(
 );
 
 function restoreProxyFromStorage() {
-    chrome.storage.local.get(['proxySettings', 'proxyEnabled'], (result) => {
-        if (result.proxyEnabled && result.proxySettings) {
-            applyProxySettings(result.proxySettings);
-        }
+    enqueueProxyJob(function(finish) {
+        chrome.storage.local.get(['proxySettings', 'proxyEnabled'], (result) => {
+            if (chrome.runtime.lastError || !result.proxyEnabled || !result.proxySettings) {
+                finish();
+                return;
+            }
+            applyProxySettings(result.proxySettings, function() {
+                finish();
+            });
+        });
     });
 }
 
@@ -59,33 +88,83 @@ chrome.runtime.onInstalled.addListener(restoreProxyFromStorage);
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (message.action === 'enableProxy' && message.proxySettings) {
-        chrome.storage.local.set({ proxyEnabled: true });
-        applyProxySettings(message.proxySettings);
-        sendResponse({ success: true });
+        const proxySettings = message.proxySettings;
+        enqueueProxyJob(function(finish) {
+            const previousSettings = currentProxySettings;
+            applyProxySettings(proxySettings, (error) => {
+                if (error) {
+                    sendResponse({ success: false, error: error.message });
+                    finish();
+                    return;
+                }
+                chrome.storage.local.set({
+                    proxyEnabled: true,
+                    proxySettings: proxySettings
+                }, () => {
+                    const saveError = chrome.runtime.lastError;
+                    if (!saveError) {
+                        sendResponse({ success: true });
+                        finish();
+                        return;
+                    }
+                    console.error('代理状态保存失败:', saveError);
+                    rollbackProxy(previousSettings, function() {
+                        sendResponse({ success: false, error: saveError.message });
+                        finish();
+                    });
+                });
+            });
+        });
     } else if (message.action === 'disableProxy') {
-        currentProxySettings = null;
-        chrome.storage.local.set({ proxyEnabled: false });
-
-        chrome.proxy.settings.set({
-            value: { mode: 'system' },
-            scope: 'regular'
-        }, () => {
-            if (chrome.runtime.lastError) {
-                console.error('代理禁用失败:', chrome.runtime.lastError);
-                sendResponse({ success: false, error: chrome.runtime.lastError.message });
-            } else {
-                console.log('代理已成功禁用');
-                sendResponse({ success: true });
-            }
+        enqueueProxyJob(function(finish) {
+            currentProxySettings = null;
+            chrome.storage.local.set({ proxyEnabled: false }, () => {
+                if (chrome.runtime.lastError) {
+                    console.error('代理状态保存失败:', chrome.runtime.lastError);
+                }
+                chrome.proxy.settings.set({
+                    value: { mode: 'system' },
+                    scope: 'regular'
+                }, () => {
+                    if (chrome.runtime.lastError) {
+                        console.error('代理禁用失败:', chrome.runtime.lastError);
+                        sendResponse({ success: false, error: chrome.runtime.lastError.message });
+                    } else {
+                        console.log('代理已成功禁用');
+                        sendResponse({ success: true });
+                    }
+                    finish();
+                });
+            });
         });
     }
     return true;
 });
 
-function applyProxySettings(proxySettings) {
-    const { ip, port } = proxySettings;
-    currentProxySettings = proxySettings;
+function rollbackProxy(previousSettings, done) {
+    if (!previousSettings) {
+        currentProxySettings = null;
+        chrome.proxy.settings.set({
+            value: { mode: 'system' },
+            scope: 'regular'
+        }, () => {
+            if (chrome.runtime.lastError) {
+                console.error('代理回滚失败:', chrome.runtime.lastError);
+            }
+            done();
+        });
+        return;
+    }
+    applyProxySettings(previousSettings, function(error) {
+        if (error) {
+            console.error('代理回滚失败:', error);
+        }
+        done();
+    });
+}
 
+function applyProxySettings(proxySettings, done) {
+    const { ip, port } = proxySettings;
     const config = {
         mode: 'fixed_servers',
         rules: {
@@ -102,10 +181,18 @@ function applyProxySettings(proxySettings) {
         value: config,
         scope: 'regular'
     }, () => {
-        if (chrome.runtime.lastError) {
-            console.error('代理设置失败:', chrome.runtime.lastError);
-        } else {
-            console.log('代理已设置:', ip, port);
+        const error = chrome.runtime.lastError;
+        if (error) {
+            console.error('代理设置失败:', error);
+            if (done) {
+                done(error);
+            }
+            return;
+        }
+        currentProxySettings = proxySettings;
+        console.log('代理已设置:', ip, port);
+        if (done) {
+            done(null);
         }
     });
 }

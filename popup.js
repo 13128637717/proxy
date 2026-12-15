@@ -17,24 +17,42 @@ document.addEventListener('DOMContentLoaded', function() {
     const refreshBtn = document.getElementById('refreshBtn');
     const proxyListPanel = document.getElementById('proxyListPanel');
     const proxyList = document.getElementById('proxyList');
+    const proxyCount = document.getElementById('proxyCount');
     const connectionBar = document.getElementById('connectionBar');
     const connectionText = document.getElementById('connectionText');
     const clearBtn = document.getElementById('clearBtn');
+    const settingsGear = document.getElementById('settingsGear');
+    const settingsLayer = document.getElementById('settingsLayer');
+    const settingsBackdrop = document.getElementById('settingsBackdrop');
+    const queryUrlInput = document.getElementById('queryUrl');
+    const queryBodyInput = document.getElementById('queryBody');
+    const queryPortInput = document.getElementById('queryPort');
+    const queryUsernameInput = document.getElementById('queryUsername');
+    const queryPasswordInput = document.getElementById('queryPassword');
+    const settingsError = document.getElementById('settingsError');
+    const settingsCancel = document.getElementById('settingsCancel');
+    const settingsSave = document.getElementById('settingsSave');
+
+    const DEFAULT_QUERY_URL = 'https://dep.kungeek.com/agent/proxy/api/instance/query/page';
 
     const memoryStore = {
         proxyList: [],
         proxySettings: null,
-        proxyEnabled: false
+        proxyEnabled: false,
+        proxyQueryConfig: null
     };
 
     const state = {
         proxyList: [],
+        remoteList: [],
         proxySettings: null,
-        proxyEnabled: false
+        proxyEnabled: false,
+        queryConfig: null
     };
 
     let loaded = false;
     let loadPromise = Promise.resolve();
+    let fetchToken = 0;
 
     function storageAvailable() {
         try {
@@ -143,6 +161,82 @@ document.addEventListener('DOMContentLoaded', function() {
         return value == null ? '' : String(value);
     }
 
+    function defaultQueryConfig() {
+        return {
+            url: DEFAULT_QUERY_URL,
+            body: {
+                pageNum: 1,
+                pageSize: 100,
+                likeIp: ''
+            },
+            port: DEFAULT_PORT,
+            username: '',
+            password: ''
+        };
+    }
+
+    function isHttpUrl(value) {
+        try {
+            const parsed = new URL(value);
+            return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+        } catch (e) {
+            return false;
+        }
+    }
+
+    function usableHost(ip) {
+        return ip !== '' && !/\s/.test(ip) && ip.indexOf('/') === -1 && ip.indexOf('\\') === -1 && ip.indexOf('://') === -1;
+    }
+
+    function normalizeQueryConfig(raw) {
+        const defaults = defaultQueryConfig();
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+            return defaults;
+        }
+        const url = textValue(raw.url).trim();
+        if (!isHttpUrl(url)) {
+            return defaults;
+        }
+        if (!raw.body || typeof raw.body !== 'object' || Array.isArray(raw.body)) {
+            return defaults;
+        }
+        const portText = raw.port == null ? '' : String(raw.port).trim();
+        const port = portText === '' ? DEFAULT_PORT : canonicalPort(portText);
+        if (!port) {
+            return defaults;
+        }
+        const username = textValue(raw.username).trim();
+        const password = textValue(raw.password);
+        if ((username === '') !== (password.trim() === '')) {
+            return defaults;
+        }
+        return {
+            url: url,
+            body: raw.body,
+            port: port,
+            username: username,
+            password: password.trim() === '' ? '' : password
+        };
+    }
+
+    function activeQueryConfig() {
+        return state.queryConfig || defaultQueryConfig();
+    }
+
+    function credsFrom(config) {
+        const port = canonicalPort(config.port) || DEFAULT_PORT;
+        const username = textValue(config.username).trim();
+        const password = textValue(config.password);
+        const auth = username !== '' && password !== '';
+        return {
+            port: port,
+            scheme: 'http',
+            auth: auth,
+            username: auth ? username : '',
+            password: auth ? password : ''
+        };
+    }
+
     function showStatus(message, isError) {
         statusMessage.textContent = message;
         statusMessage.classList.toggle('is-error', isError);
@@ -240,6 +334,23 @@ document.addEventListener('DOMContentLoaded', function() {
         } else {
             setConnection(false);
         }
+        renderCombined();
+    }
+
+    function endpointKey(ip, port, scheme) {
+        const host = textValue(ip).trim().toLowerCase();
+        const normalizedPort = canonicalPort(port);
+        if (!host || !normalizedPort) {
+            return '';
+        }
+        return host + '\n' + normalizedPort + '\n' + normalizeScheme(scheme);
+    }
+
+    function currentEndpointKey() {
+        if (state.proxyEnabled !== true || !state.proxySettings) {
+            return '';
+        }
+        return endpointKey(state.proxySettings.ip, state.proxySettings.port, state.proxySettings.scheme);
     }
 
     function renderList(list) {
@@ -251,19 +362,57 @@ document.addEventListener('DOMContentLoaded', function() {
             proxyList.appendChild(empty);
             return;
         }
+        const activeKey = currentEndpointKey();
         list.forEach(function(item) {
+            const current = activeKey !== '' && endpointKey(item.ip, item.port, item.scheme) === activeKey;
             const row = document.createElement('div');
             row.className = 'proxy-row';
+            if (current) {
+                row.classList.add('is-current');
+                row.setAttribute('aria-current', 'true');
+            }
 
             const dot = document.createElement('span');
-            dot.className = 'dot';
+            dot.className = current ? 'dot is-on' : 'dot';
             dot.setAttribute('aria-hidden', 'true');
+
+            const main = document.createElement('div');
+            main.className = 'row-main';
 
             const addr = document.createElement('span');
             addr.className = 'addr';
             const label = String(item.ip) + ':' + String(item.port);
             addr.textContent = label;
             addr.title = label;
+            main.appendChild(addr);
+
+            const meta = document.createElement('div');
+            meta.className = 'row-meta';
+
+            const badge = document.createElement('span');
+            badge.className = 'source-badge';
+            if (item.source === 'remote') {
+                badge.classList.add('is-remote');
+                badge.textContent = '接口';
+            } else {
+                badge.textContent = '本地';
+            }
+            meta.appendChild(badge);
+
+            if (item.source === 'remote' && item.region) {
+                const region = document.createElement('span');
+                region.className = 'region';
+                region.textContent = item.region;
+                meta.appendChild(region);
+            }
+            main.appendChild(meta);
+
+            const remove = document.createElement('button');
+            remove.type = 'button';
+            remove.className = 'delete-btn';
+            remove.textContent = '删除';
+            remove.setAttribute('data-id', item.id);
+            remove.setAttribute('aria-label', '删除 ' + label);
 
             const button = document.createElement('button');
             button.type = 'button';
@@ -273,18 +422,25 @@ document.addEventListener('DOMContentLoaded', function() {
             button.setAttribute('aria-label', '使用 ' + label + ' ' + schemeName(item.scheme));
 
             row.appendChild(dot);
-            row.appendChild(addr);
+            row.appendChild(main);
+            row.appendChild(remove);
             row.appendChild(button);
             proxyList.appendChild(row);
         });
+    }
+
+    function renderCombined() {
+        const list = state.proxyList.concat(state.remoteList);
+        proxyCount.textContent = '共 ' + list.length + ' 个';
+        renderList(list);
     }
 
     function showStored(data, fillFormFromSettings) {
         state.proxyList = Array.isArray(data.proxyList) ? data.proxyList : [];
         state.proxySettings = data.proxySettings == null ? null : data.proxySettings;
         state.proxyEnabled = data.proxyEnabled === true;
+        state.queryConfig = normalizeQueryConfig(data.proxyQueryConfig);
         loaded = true;
-        renderList(state.proxyList);
         updateConnectionFromState();
         if (fillFormFromSettings && state.proxySettings) {
             fillForm(state.proxySettings);
@@ -370,7 +526,7 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     function loadFromStorage(fillFormFromSettings) {
-        return storageGet(['proxyList', 'proxySettings', 'proxyEnabled']).then(function(result) {
+        return storageGet(['proxyList', 'proxySettings', 'proxyEnabled', 'proxyQueryConfig']).then(function(result) {
             if (!result.ok) {
                 showStatus('保存失败，请重试', true);
                 return;
@@ -454,16 +610,20 @@ document.addEventListener('DOMContentLoaded', function() {
                     return;
                 }
                 state.proxyList = nextList;
-                renderList(state.proxyList);
+                renderCombined();
                 showStatus('已保存到列表' + socksNote(result.value), false);
             });
         });
     }
 
     function findProxy(id) {
-        for (let i = 0; i < state.proxyList.length; i++) {
-            if (state.proxyList[i].id === id) {
-                return state.proxyList[i];
+        const lists = [state.proxyList, state.remoteList];
+        for (let n = 0; n < lists.length; n++) {
+            const list = lists[n];
+            for (let i = 0; i < list.length; i++) {
+                if (list[i].id === id) {
+                    return list[i];
+                }
             }
         }
         return null;
@@ -480,17 +640,10 @@ document.addEventListener('DOMContentLoaded', function() {
         };
     }
 
-    function markEnabledFailed() {
-        storageSet({ proxyEnabled: false }).then(function() {
-            state.proxyEnabled = false;
-            showStatus('代理启用失败', true);
-        });
-    }
-
     function finishUse(settings) {
         const base = '已连接代理: ' + settings.ip + ':' + settings.port;
         showStatus(base + socksNote(settings) + offlineNote(), false);
-        setConnection(true, settings.ip, settings.port);
+        updateConnectionFromState();
     }
 
     function useProxy(item) {
@@ -506,38 +659,41 @@ document.addEventListener('DOMContentLoaded', function() {
             }
             applyNormalizedToForm(result.value);
             const settings = settingsFrom(result.value);
-            storageSet({ proxySettings: settings, proxyEnabled: true }).then(function(saved) {
-                if (!saved) {
-                    showStatus('保存失败，请重试', true);
-                    return;
-                }
-                state.proxySettings = settings;
-                state.proxyEnabled = true;
-                if (!runtimeAvailable()) {
+            if (!runtimeAvailable()) {
+                storageSet({ proxySettings: settings, proxyEnabled: true }).then(function(saved) {
+                    if (!saved) {
+                        showStatus('保存失败，请重试', true);
+                        return;
+                    }
+                    state.proxySettings = settings;
+                    state.proxyEnabled = true;
                     finishUse(settings);
-                    return;
-                }
-                try {
-                    chrome.runtime.sendMessage({
-                        action: 'enableProxy',
-                        proxySettings: settings
-                    }, function(response) {
-                        let runtimeError = null;
-                        try {
-                            runtimeError = chrome.runtime.lastError;
-                        } catch (e) {
-                            runtimeError = e;
-                        }
-                        if (runtimeError || !response || response.success !== true) {
-                            markEnabledFailed();
-                            return;
-                        }
-                        finishUse(settings);
-                    });
-                } catch (e) {
-                    markEnabledFailed();
-                }
-            });
+                });
+                return;
+            }
+            try {
+                chrome.runtime.sendMessage({
+                    action: 'enableProxy',
+                    proxySettings: settings
+                }, function(response) {
+                    let runtimeError = null;
+                    try {
+                        runtimeError = chrome.runtime.lastError;
+                    } catch (e) {
+                        runtimeError = e;
+                    }
+                    if (runtimeError || !response || response.success !== true) {
+                        const detail = !runtimeError && response && response.error ? response.error : '';
+                        showStatus(detail ? '代理启用失败: ' + detail : '代理启用失败', true);
+                        return;
+                    }
+                    state.proxySettings = settings;
+                    state.proxyEnabled = true;
+                    finishUse(settings);
+                });
+            } catch (e) {
+                showStatus('代理启用失败', true);
+            }
         });
     }
 
@@ -553,7 +709,7 @@ document.addEventListener('DOMContentLoaded', function() {
                         return;
                     }
                     state.proxyEnabled = false;
-                    setConnection(false);
+                    updateConnectionFromState();
                     showStatus('已清除代理' + offlineNote(), false);
                 });
                 return;
@@ -575,7 +731,7 @@ document.addEventListener('DOMContentLoaded', function() {
                         return;
                     }
                     state.proxyEnabled = false;
-                    setConnection(false);
+                    updateConnectionFromState();
                     showStatus('已清除代理', false);
                 });
             } catch (e) {
@@ -585,7 +741,221 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     function onRefresh() {
-        loadFromStorage(false);
+        loadFromStorage(false).then(function() {
+            fetchRemote();
+        });
+    }
+
+    function regionText(record) {
+        const province = textValue(record.provinceName).trim();
+        const node = textValue(record.nodeName).trim();
+        const region = textValue(record.regionName).trim();
+        if (province) {
+            if (node && node !== province) {
+                return province + ' · ' + node;
+            }
+            return province;
+        }
+        if (region) {
+            return region;
+        }
+        if (node) {
+            return node;
+        }
+        return '';
+    }
+
+    function mapRemote(records, config) {
+        const creds = credsFrom(config);
+        const seen = Object.create(null);
+        const list = [];
+        records.forEach(function(item, index) {
+            if (!item || typeof item !== 'object') {
+                return;
+            }
+            const ip = textValue(item.instanceIp).trim();
+            if (!usableHost(ip)) {
+                return;
+            }
+            let rawId = item.id == null ? '' : String(item.id).trim();
+            if (!rawId) {
+                rawId = ip + '-' + index;
+            }
+            let id = 'remote:' + rawId;
+            if (seen[id]) {
+                id = id + ':' + index;
+            }
+            seen[id] = true;
+            list.push({
+                id: id,
+                source: 'remote',
+                ip: ip,
+                port: creds.port,
+                scheme: creds.scheme,
+                auth: creds.auth,
+                username: creds.username,
+                password: creds.password,
+                region: regionText(item)
+            });
+        });
+        return list;
+    }
+
+    function applyRemoteCreds(config) {
+        const creds = credsFrom(config);
+        state.remoteList = state.remoteList.map(function(item) {
+            return Object.assign({}, item, creds);
+        });
+    }
+
+    function apiErrorMessage(payload) {
+        if (payload && typeof payload === 'object' && !Array.isArray(payload) && textValue(payload.message).trim()) {
+            return textValue(payload.message).trim();
+        }
+        return '代理列表获取失败';
+    }
+
+    function fetchRemote() {
+        const token = ++fetchToken;
+        const config = activeQueryConfig();
+        let requestBody;
+        try {
+            requestBody = JSON.stringify(config.body);
+        } catch (e) {
+            showStatus('代理列表获取失败', true);
+            return Promise.resolve();
+        }
+        return fetch(config.url, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: requestBody
+        }).then(function(response) {
+            return response.json();
+        }).then(function(payload) {
+            if (token !== fetchToken) {
+                return;
+            }
+            if (!payload || typeof payload !== 'object' || Array.isArray(payload) || (payload.status !== 0 && payload.status !== '0') || !Array.isArray(payload.data)) {
+                showStatus(apiErrorMessage(payload), true);
+                return;
+            }
+            state.remoteList = mapRemote(payload.data, config);
+            renderCombined();
+            if (statusMessage.classList.contains('is-error')) {
+                statusMessage.textContent = '';
+                statusMessage.classList.remove('is-error', 'is-ok');
+            }
+        }, function() {
+            if (token !== fetchToken) {
+                return;
+            }
+            showStatus('代理列表获取失败', true);
+        });
+    }
+
+    function deleteProxy(item) {
+        if (item.source === 'remote') {
+            state.remoteList = state.remoteList.filter(function(row) {
+                return row.id !== item.id;
+            });
+            renderCombined();
+            return;
+        }
+        whenLoaded().then(function(ok) {
+            if (!ok) {
+                return;
+            }
+            const next = state.proxyList.filter(function(row) {
+                return row.id !== item.id;
+            });
+            storageSet({ proxyList: next }).then(function(saved) {
+                if (!saved) {
+                    showStatus('保存失败，请重试', true);
+                    return;
+                }
+                state.proxyList = next;
+                renderCombined();
+            });
+        });
+    }
+
+    function openSettings() {
+        const config = activeQueryConfig();
+        queryUrlInput.value = config.url;
+        queryBodyInput.value = JSON.stringify(config.body, null, 2);
+        queryPortInput.value = config.port;
+        queryUsernameInput.value = config.username;
+        queryPasswordInput.value = config.password;
+        settingsError.textContent = '';
+        settingsLayer.hidden = false;
+        queryUrlInput.focus({ preventScroll: true });
+    }
+
+    function closeSettings() {
+        settingsLayer.hidden = true;
+        settingsError.textContent = '';
+    }
+
+    function readQueryForm() {
+        const url = queryUrlInput.value.trim();
+        if (!isHttpUrl(url)) {
+            return { ok: false, message: '请输入 http 或 https 接口地址' };
+        }
+        let body;
+        try {
+            body = JSON.parse(queryBodyInput.value);
+        } catch (e) {
+            return { ok: false, message: '请求报文须为 JSON 对象' };
+        }
+        if (!body || typeof body !== 'object' || Array.isArray(body)) {
+            return { ok: false, message: '请求报文须为 JSON 对象' };
+        }
+        const portText = queryPortInput.value.trim();
+        const port = portText === '' ? DEFAULT_PORT : canonicalPort(portText);
+        if (!port) {
+            return { ok: false, message: '端口须为 1–65535 的整数' };
+        }
+        const username = queryUsernameInput.value.trim();
+        const password = queryPasswordInput.value;
+        if ((username === '') !== (password.trim() === '')) {
+            return { ok: false, message: '账号和密码需同时填写或同时留空' };
+        }
+        return {
+            ok: true,
+            value: {
+                url: url,
+                body: body,
+                port: port,
+                username: username,
+                password: password.trim() === '' ? '' : password
+            }
+        };
+    }
+
+    function onSettingsSave() {
+        const result = readQueryForm();
+        if (!result.ok) {
+            settingsError.textContent = result.message;
+            return;
+        }
+        whenLoaded().then(function(ok) {
+            if (!ok) {
+                return;
+            }
+            storageSet({ proxyQueryConfig: result.value }).then(function(saved) {
+                if (!saved) {
+                    settingsError.textContent = '保存失败，请重试';
+                    return;
+                }
+                state.queryConfig = result.value;
+                applyRemoteCreds(result.value);
+                renderCombined();
+                closeSettings();
+                fetchRemote();
+            });
+        });
     }
 
     tabSettings.addEventListener('click', function() {
@@ -625,6 +995,14 @@ document.addEventListener('DOMContentLoaded', function() {
     refreshBtn.addEventListener('click', onRefresh);
 
     proxyList.addEventListener('click', function(event) {
+        const deleteButton = event.target.closest('.delete-btn');
+        if (deleteButton && proxyList.contains(deleteButton)) {
+            const item = findProxy(deleteButton.getAttribute('data-id'));
+            if (item) {
+                deleteProxy(item);
+            }
+            return;
+        }
         const button = event.target.closest('.use-btn');
         if (!button || !proxyList.contains(button)) {
             return;
@@ -635,5 +1013,12 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     });
 
-    loadPromise = loadFromStorage(true);
+    settingsGear.addEventListener('click', openSettings);
+    settingsBackdrop.addEventListener('click', closeSettings);
+    settingsCancel.addEventListener('click', closeSettings);
+    settingsSave.addEventListener('click', onSettingsSave);
+
+    loadPromise = loadFromStorage(true).then(function() {
+        fetchRemote();
+    });
 });

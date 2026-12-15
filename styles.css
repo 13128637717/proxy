@@ -79,13 +79,12 @@ h1 {
     height: 32px;
     flex: none;
     place-items: center;
-    color: #98A2B3;
-    cursor: default;
+    color: #667085;
+    cursor: pointer;
 }
 
-.gear:disabled {
-    opacity: 1;
-    cursor: default;
+.gear:hover {
+    color: #1380FB;
 }
 
 .gear svg {
@@ -341,8 +340,21 @@ input::placeholder {
     flex: none;
     align-items: center;
     justify-content: space-between;
-    height: 42px;
+    min-height: 42px;
     margin-bottom: 8px;
+}
+
+.list-title {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
+}
+
+.list-count {
+    color: #667085;
+    font-size: 12px;
+    white-space: nowrap;
 }
 
 .list-head h2 {
@@ -354,6 +366,7 @@ input::placeholder {
 
 .refresh {
     display: inline-flex;
+    flex: none;
     align-items: center;
     gap: 4px;
     padding: 4px;
@@ -404,21 +417,72 @@ input::placeholder {
     margin-bottom: 0;
 }
 
+.proxy-row.is-current {
+    border-color: #B7EBCB;
+    background: #E8F8EF;
+}
+
 .dot {
     width: 8px;
     height: 8px;
     flex: none;
+    border: 1.5px solid #D0D5DD;
     border-radius: 50%;
+    background: transparent;
+}
+
+.dot.is-on {
+    border-color: #22C072;
     background: #22C072;
 }
 
-.addr {
+.row-main {
+    display: flex;
     flex: 1;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.addr {
+    display: block;
     min-width: 0;
     overflow: hidden;
     color: #101828;
     white-space: nowrap;
     text-overflow: ellipsis;
+}
+
+.row-meta {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    min-width: 0;
+    margin-top: 2px;
+}
+
+.region {
+    flex: 1;
+    min-width: 0;
+    color: #667085;
+    font-size: 12px;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+}
+
+.source-badge {
+    flex: none;
+    padding: 0 4px;
+    border: 1px solid #D0D5DD;
+    border-radius: 4px;
+    color: #667085;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 16px;
+}
+
+.source-badge.is-remote {
+    border-color: #B9D9FB;
+    color: #1380FB;
 }
 
 .use-btn {
@@ -489,8 +553,121 @@ input::placeholder {
     cursor: pointer;
 }
 
+.delete-btn {
+    flex: none;
+    height: 28px;
+    padding: 0 12px;
+    border-radius: 6px;
+    background: #FEF3F2;
+    color: #D92D20;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.delete-btn:hover {
+    background: #FEE4E2;
+}
+
+.settings-layer {
+    position: fixed;
+    inset: 0;
+    z-index: 5;
+    display: grid;
+    place-items: center;
+    padding: 16px;
+}
+
+.settings-backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(16, 24, 40, 0.35);
+}
+
+.settings-panel {
+    position: relative;
+    z-index: 1;
+    width: min(420px, 100%);
+    max-height: calc(100% - 8px);
+    overflow: auto;
+    padding: 16px;
+    border-radius: 16px;
+    background: #FFFFFF;
+    box-shadow: 0 8px 24px rgba(16, 24, 40, 0.12);
+}
+
+.settings-title {
+    margin: 0 0 12px;
+    color: #101828;
+    font-size: 16px;
+    font-weight: 700;
+    line-height: 1.3;
+}
+
+.settings-label {
+    display: block;
+    margin: 10px 0 6px;
+    color: #475467;
+    font-size: 13px;
+}
+
+.settings-panel textarea {
+    width: 100%;
+    min-height: 96px;
+    padding: 8px 12px;
+    border: 1px solid #E4E7ED;
+    border-radius: 8px;
+    background: #FFFFFF;
+    color: #101828;
+    resize: vertical;
+}
+
+.settings-error {
+    margin-top: 10px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: #FEF3F2;
+    color: #B42318;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+
+.settings-error:empty {
+    display: none;
+}
+
+.settings-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 14px;
+}
+
+#settingsCancel {
+    height: 36px;
+    padding: 0 14px;
+    border: 1px solid #E4E7ED;
+    border-radius: 8px;
+    background: #F3F5F7;
+    color: #475467;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+#settingsSave {
+    height: 36px;
+    padding: 0 16px;
+    border-radius: 8px;
+    background: #1380FB;
+    color: #FFFFFF;
+    font-weight: 600;
+    cursor: pointer;
+}
+
 button:focus-visible,
-input:focus-visible {
+input:focus-visible,
+textarea:focus-visible {
     outline: 2px solid #1380FB;
     outline-offset: 2px;
 }

@@ -31,7 +31,7 @@
                 </svg>
                 <h1>代理IP设计器</h1>
             </div>
-            <button type="button" id="settingsGear" class="gear" disabled aria-disabled="true" aria-label="设置，暂不可用">
+            <button type="button" id="settingsGear" class="gear" aria-label="设置">
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                     <path fill="currentColor" d="M19.14 12.94c.04-.31.06-.63.06-.94s-.02-.63-.06-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.2 7.2 0 0 0-1.63-.94l-.36-2.54a.5.5 0 0 0-.5-.42h-3.84a.5.5 0 0 0-.5.42l-.36 2.54c-.58.22-1.12.54-1.63.94l-2.39-.96a.5.5 0 0 0-.6.22L2.71 8.84a.5.5 0 0 0 .12.64l2.03 1.58c-.04.31-.06.63-.06.94s.02.63.06.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.13.22.4.31.6.22l2.39-.96c.51.4 1.05.72 1.63.94l.36 2.54c.05.24.26.42.5.42h3.84c.24 0 .45-.18.5-.42l.36-2.54c.58-.22 1.12-.54 1.63-.94l2.39.96c.22.09.47 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7z"></path>
                 </svg>
@@ -113,7 +113,10 @@
 
             <section class="pane pane-list" aria-label="代理IP列表">
                 <div class="list-head">
-                    <h2>代理IP列表</h2>
+                    <div class="list-title">
+                        <h2>代理IP列表</h2>
+                        <span id="proxyCount" class="list-count">共 0 个</span>
+                    </div>
                     <button type="button" id="refreshBtn" class="refresh">
                         <svg viewBox="0 0 16 16" aria-hidden="true">
                             <path d="M13 8a5 5 0 1 1-1.4-3.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"></path>
@@ -140,6 +143,27 @@
             </section>
         </div>
     </main>
+    <div id="settingsLayer" class="settings-layer" hidden>
+        <div id="settingsBackdrop" class="settings-backdrop"></div>
+        <div class="settings-panel" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+            <h2 id="settingsTitle" class="settings-title">接口设置</h2>
+            <label class="settings-label" for="queryUrl">接口地址</label>
+            <input type="text" id="queryUrl" autocomplete="off" autocapitalize="off" spellcheck="false">
+            <label class="settings-label" for="queryBody">请求报文</label>
+            <textarea id="queryBody" spellcheck="false"></textarea>
+            <label class="settings-label" for="queryPort">端口</label>
+            <input type="text" id="queryPort" placeholder="41128" inputmode="numeric" autocomplete="off" spellcheck="false">
+            <label class="settings-label" for="queryUsername">账号</label>
+            <input type="text" id="queryUsername" autocomplete="off" autocapitalize="off" spellcheck="false">
+            <label class="settings-label" for="queryPassword">密码</label>
+            <input type="password" id="queryPassword" autocomplete="off">
+            <div id="settingsError" class="settings-error" role="status"></div>
+            <div class="settings-actions">
+                <button type="button" id="settingsCancel">取消</button>
+                <button type="button" id="settingsSave">保存</button>
+            </div>
+        </div>
+    </div>
     <script src="popup.js"></script>
 </body>
 </html>
