@@ -9,17 +9,18 @@ document.addEventListener('DOMContentLoaded', function() {
     const saveBtn = document.getElementById('saveBtn');
     const statusMessage = document.getElementById('statusMessage');
     const togglePasswordBtn = document.getElementById('togglePassword');
-    const tabSettings = document.getElementById('tabSettings');
-    const tabList = document.getElementById('tabList');
     const schemeGroup = document.getElementById('schemeGroup');
     const authSwitch = document.getElementById('authSwitch');
     const authFields = document.getElementById('authFields');
     const refreshBtn = document.getElementById('refreshBtn');
-    const proxyListPanel = document.getElementById('proxyListPanel');
+    const refreshLabel = document.getElementById('refreshLabel');
     const proxyList = document.getElementById('proxyList');
     const proxyCount = document.getElementById('proxyCount');
     const connectionBar = document.getElementById('connectionBar');
     const connectionText = document.getElementById('connectionText');
+    const connectionLatency = document.getElementById('connectionLatency');
+    const connectionSplit = document.getElementById('connectionSplit');
+    const connectionLatencyText = document.getElementById('connectionLatencyText');
     const clearBtn = document.getElementById('clearBtn');
     const settingsGear = document.getElementById('settingsGear');
     const settingsLayer = document.getElementById('settingsLayer');
@@ -53,6 +54,15 @@ document.addEventListener('DOMContentLoaded', function() {
     let loaded = false;
     let loadPromise = Promise.resolve();
     let fetchToken = 0;
+    let storageFailure = 'read';
+    let testing = false;
+    let testGeneration = 0;
+    let testChain = Promise.resolve();
+    let remotePending = false;
+    let outstandingCount = 0;
+    let reloadToken = 0;
+    let queuedKeys = Object.create(null);
+    const testResults = Object.create(null);
 
     function storageAvailable() {
         try {
@@ -243,6 +253,23 @@ document.addEventListener('DOMContentLoaded', function() {
         statusMessage.classList.toggle('is-ok', !isError);
     }
 
+    function showOptionalNote(note) {
+        const text = String(note || '').replace(/^。/, '');
+        if (text) {
+            showStatus(text, false);
+            return;
+        }
+        statusMessage.textContent = '';
+        statusMessage.classList.remove('is-error', 'is-ok');
+    }
+
+    function storageFailureMessage() {
+        if (storageFailure === 'write') {
+            return '保存失败，请重试';
+        }
+        return '读取失败，请重试';
+    }
+
     function setScheme(scheme) {
         const next = normalizeScheme(scheme);
         schemeGroup.querySelectorAll('[data-scheme]').forEach(function(button) {
@@ -346,11 +373,126 @@ document.addEventListener('DOMContentLoaded', function() {
         return host + '\n' + normalizedPort + '\n' + normalizeScheme(scheme);
     }
 
+    function resultKey(item) {
+        const endpoint = endpointKey(item.ip, item.port, item.scheme);
+        if (!endpoint) {
+            return '';
+        }
+        return (item.source === 'remote' ? 'remote' : 'local') + '\n' + endpoint;
+    }
+
+    function putTest(item, record) {
+        const key = resultKey(item);
+        if (key) {
+            testResults[key] = record;
+        }
+        const endpoint = endpointKey(item.ip, item.port, item.scheme);
+        if (endpoint) {
+            testResults[endpoint] = record;
+        }
+        return key;
+    }
+
     function currentEndpointKey() {
         if (state.proxyEnabled !== true || !state.proxySettings) {
             return '';
         }
         return endpointKey(state.proxySettings.ip, state.proxySettings.port, state.proxySettings.scheme);
+    }
+
+    const ROW_ICONS = {
+        trash: '<path d="M3.2 4.4h9.6"/><path d="M6.1 4.3V3.1h3.8v1.2"/><path d="M4.3 4.4l.55 8.3h6.3l.55-8.3"/><path d="M6.7 6.6v3.8"/><path d="M9.3 6.6v3.8"/>',
+        chart: '<path d="M3 12.6V8.4"/><path d="M6.5 12.6V5.2"/><path d="M10 12.6V7"/><path d="M13.2 12.6V3.2"/>',
+        plane: '<path d="M1.8 8.15 14.2 2.2 9.55 13.85 7.65 8.7 1.8 8.15z"/><path d="M7.65 8.7 14.2 2.2"/>',
+        bolt: '<path fill="currentColor" stroke="none" d="M9.2 1.3 3.4 8.7h3.4l-.8 6 6.1-7.8H8.7l.5-5.6z"/>',
+        globe: '<circle cx="8" cy="8" r="5.25"/><path d="M2.75 8h10.5"/><path d="M8 2.75c1.55 1.65 2.35 3.35 2.35 5.25S9.55 11.6 8 13.25C6.45 11.6 5.65 9.9 5.65 8S6.45 4.4 8 2.75z"/>',
+        check: '<path d="M3.2 8.15 6.35 11.2 12.8 4.7"/>'
+    };
+
+    function rowIcon(name) {
+        const holder = document.createElement('template');
+        holder.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">' + ROW_ICONS[name] + '</svg>';
+        return holder.content.firstChild;
+    }
+
+    function rowTone(current, testRecord) {
+        if (current) {
+            return { tone: 'on', badge: '已连接' };
+        }
+        if (testRecord && testRecord.kind === 'err') {
+            return { tone: 'off', badge: '离线' };
+        }
+        if (testRecord && testRecord.kind === 'run') {
+            return { tone: 'run', badge: '测试中' };
+        }
+        if (testRecord && testRecord.kind === 'ok') {
+            return { tone: 'idle', badge: '空闲' };
+        }
+        return { tone: 'idle', badge: '空闲', dot: 'off' };
+    }
+
+    function keptRegion(key) {
+        const previous = testResults[key];
+        return previous && typeof previous.region === 'string' ? previous.region : '';
+    }
+
+    function labeledButton(className, iconName, text) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = className;
+        button.appendChild(rowIcon(iconName));
+        button.appendChild(document.createTextNode(text));
+        return button;
+    }
+
+    function probeLine(testRecord, item) {
+        const testLine = document.createElement('div');
+        if (testRecord && testRecord.kind === 'run') {
+            testLine.className = 'test-result is-run';
+            const mark = document.createElement('span');
+            mark.className = 'mark';
+            mark.setAttribute('aria-hidden', 'true');
+            const label = document.createElement('span');
+            label.className = 'ms';
+            label.textContent = '测试中';
+            testLine.appendChild(mark);
+            testLine.appendChild(label);
+            return testLine;
+        }
+        if (testRecord && testRecord.kind === 'ok') {
+            testLine.className = 'test-result ' + latencyClass(testRecord.ms);
+            const bolt = rowIcon('bolt');
+            bolt.setAttribute('class', 'bolt');
+            const ms = document.createElement('span');
+            ms.className = 'ms';
+            ms.textContent = testRecord.ms + ' ms';
+            testLine.appendChild(bolt);
+            testLine.appendChild(ms);
+            if (testRecord.ip) {
+                const exit = document.createElement('span');
+                exit.className = 'exit';
+                exit.textContent = '| ' + testRecord.ip;
+                testLine.appendChild(exit);
+            }
+            return testLine;
+        }
+        testLine.className = 'test-result is-muted';
+        if (testRecord && testRecord.error) {
+            testLine.title = testRecord.error;
+        }
+        const mark = document.createElement('span');
+        mark.className = 'mark';
+        mark.setAttribute('aria-hidden', 'true');
+        const ms = document.createElement('span');
+        ms.className = 'ms';
+        ms.textContent = '--';
+        const exit = document.createElement('span');
+        exit.className = 'exit';
+        exit.textContent = '| ' + item.ip;
+        testLine.appendChild(mark);
+        testLine.appendChild(ms);
+        testLine.appendChild(exit);
+        return testLine;
     }
 
     function renderList(list) {
@@ -365,78 +507,133 @@ document.addEventListener('DOMContentLoaded', function() {
         const activeKey = currentEndpointKey();
         list.forEach(function(item) {
             const current = activeKey !== '' && endpointKey(item.ip, item.port, item.scheme) === activeKey;
+            const testKey = resultKey(item);
+            const testRecord = testKey ? testResults[testKey] : null;
+            const tone = rowTone(current, testRecord);
+            const kind = item.source === 'remote' ? 'remote' : 'local';
+            const label = String(item.ip) + ':' + String(item.port);
+
             const row = document.createElement('div');
-            row.className = 'proxy-row';
+            row.className = 'proxy-row is-' + tone.tone;
             if (current) {
-                row.classList.add('is-current');
                 row.setAttribute('aria-current', 'true');
             }
 
-            const dot = document.createElement('span');
-            dot.className = current ? 'dot is-on' : 'dot';
-            dot.setAttribute('aria-hidden', 'true');
+            const top = document.createElement('div');
+            top.className = 'row-top';
 
-            const main = document.createElement('div');
-            main.className = 'row-main';
+            const dot = document.createElement('span');
+            dot.className = 'dot is-' + (tone.dot || tone.tone);
+            dot.setAttribute('aria-hidden', 'true');
 
             const addr = document.createElement('span');
             addr.className = 'addr';
-            const label = String(item.ip) + ':' + String(item.port);
             addr.textContent = label;
             addr.title = label;
-            main.appendChild(addr);
-
-            const meta = document.createElement('div');
-            meta.className = 'row-meta';
 
             const badge = document.createElement('span');
-            badge.className = 'source-badge';
-            if (item.source === 'remote') {
-                badge.classList.add('is-remote');
-                badge.textContent = '接口';
-            } else {
-                badge.textContent = '本地';
+            badge.className = 'state-badge is-' + tone.tone;
+            if (tone.tone === 'on') {
+                badge.appendChild(rowIcon('check'));
             }
-            meta.appendChild(badge);
+            badge.appendChild(document.createTextNode(tone.badge));
 
-            if (item.source === 'remote' && item.region) {
+            const source = document.createElement('span');
+            source.className = 'source-tag is-' + kind;
+            source.textContent = kind === 'remote' ? '接口' : '本地';
+
+            top.appendChild(dot);
+            top.appendChild(addr);
+            top.appendChild(source);
+            top.appendChild(badge);
+            row.appendChild(top);
+
+            if (testRecord && testRecord.region) {
+                const sub = document.createElement('div');
+                sub.className = 'row-sub';
                 const region = document.createElement('span');
                 region.className = 'region';
-                region.textContent = item.region;
-                meta.appendChild(region);
+                region.appendChild(rowIcon('globe'));
+                region.appendChild(document.createTextNode(testRecord.region));
+                sub.appendChild(region);
+                row.appendChild(sub);
             }
-            main.appendChild(meta);
 
-            const remove = document.createElement('button');
-            remove.type = 'button';
-            remove.className = 'delete-btn';
-            remove.textContent = '删除';
+            const foot = document.createElement('div');
+            foot.className = 'row-foot';
+            foot.appendChild(probeLine(testRecord, item));
+
+            const actions = document.createElement('div');
+            actions.className = 'row-actions';
+
+            const remove = labeledButton('delete-btn', 'trash', '删除');
             remove.setAttribute('data-id', item.id);
             remove.setAttribute('aria-label', '删除 ' + label);
 
-            const button = document.createElement('button');
-            button.type = 'button';
-            button.className = 'use-btn';
-            button.textContent = '使用';
+            const testButton = labeledButton('test-btn', 'chart', '测试');
+            testButton.setAttribute('data-id', item.id);
+            testButton.disabled = testing;
+
+            const button = labeledButton('use-btn', 'plane', '使用');
             button.setAttribute('data-id', item.id);
             button.setAttribute('aria-label', '使用 ' + label + ' ' + schemeName(item.scheme));
 
-            row.appendChild(dot);
-            row.appendChild(main);
-            row.appendChild(remove);
-            row.appendChild(button);
+            actions.appendChild(remove);
+            actions.appendChild(testButton);
+            actions.appendChild(button);
+            foot.appendChild(actions);
+            row.appendChild(foot);
             proxyList.appendChild(row);
         });
+    }
+
+    function syncConnectionDetail() {
+        const key = currentEndpointKey();
+        const record = key ? testResults[key] : null;
+        connectionLatency.classList.remove('is-error');
+        if (!record) {
+            connectionLatency.hidden = true;
+            connectionSplit.hidden = true;
+            connectionLatencyText.textContent = '';
+            return;
+        }
+        connectionLatency.hidden = false;
+        connectionSplit.hidden = false;
+        if (record.kind === 'ok') {
+            connectionLatencyText.textContent = '连接正常，延迟：' + record.ms + ' ms';
+            return;
+        }
+        if (record.kind === 'err') {
+            connectionLatency.classList.add('is-error');
+            connectionLatencyText.textContent = '连接异常';
+            return;
+        }
+        connectionLatencyText.textContent = '正在测试';
     }
 
     function renderCombined() {
         const list = state.proxyList.concat(state.remoteList);
         proxyCount.textContent = '共 ' + list.length + ' 个';
         renderList(list);
+        syncConnectionDetail();
+    }
+
+    function withLocalSource(list) {
+        if (!Array.isArray(list)) {
+            return [];
+        }
+        return list.map(function(item) {
+            if (!item || typeof item !== 'object' || item.source === 'local') {
+                return item;
+            }
+            const copy = Object.assign({}, item);
+            copy.source = 'local';
+            return copy;
+        });
     }
 
     function showStored(data, fillFormFromSettings) {
-        state.proxyList = Array.isArray(data.proxyList) ? data.proxyList : [];
+        state.proxyList = withLocalSource(data.proxyList);
         state.proxySettings = data.proxySettings == null ? null : data.proxySettings;
         state.proxyEnabled = data.proxyEnabled === true;
         state.queryConfig = normalizeQueryConfig(data.proxyQueryConfig);
@@ -467,7 +664,8 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     function keepFormOnFailedWrite(data, fillFormFromSettings) {
-        showStatus('保存失败，请重试', true);
+        storageFailure = 'write';
+        showStatus(storageFailureMessage(), true);
         state.proxySettings = data.proxySettings == null ? null : data.proxySettings;
         state.proxyEnabled = data.proxyEnabled === true;
         updateConnectionFromState();
@@ -494,6 +692,7 @@ document.addEventListener('DOMContentLoaded', function() {
         const auth = username !== '' || password !== '';
         const entry = {
             id: createId(),
+            source: 'local',
             ip: ip,
             port: canonicalPort(settings.port) || DEFAULT_PORT,
             scheme: 'http',
@@ -528,7 +727,8 @@ document.addEventListener('DOMContentLoaded', function() {
     function loadFromStorage(fillFormFromSettings) {
         return storageGet(['proxyList', 'proxySettings', 'proxyEnabled', 'proxyQueryConfig']).then(function(result) {
             if (!result.ok) {
-                showStatus('保存失败，请重试', true);
+                storageFailure = 'read';
+                showStatus(storageFailureMessage(), true);
                 return;
             }
             return absorb(result.data, fillFormFromSettings);
@@ -554,6 +754,7 @@ document.addEventListener('DOMContentLoaded', function() {
         if (index === -1) {
             list.push({
                 id: createId(),
+                source: 'local',
                 ip: entry.ip,
                 port: entry.port,
                 scheme: entry.scheme,
@@ -562,6 +763,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 password: entry.password
             });
         } else {
+            list[index].source = 'local';
             list[index].ip = entry.ip;
             list[index].port = entry.port;
             list[index].auth = entry.auth;
@@ -585,7 +787,7 @@ document.addEventListener('DOMContentLoaded', function() {
     function whenLoaded() {
         return loadPromise.then(function() {
             if (!loaded) {
-                showStatus('保存失败，请重试', true);
+                showStatus(storageFailureMessage(), true);
                 return false;
             }
             return true;
@@ -641,8 +843,7 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     function finishUse(settings) {
-        const base = '已连接代理: ' + settings.ip + ':' + settings.port;
-        showStatus(base + socksNote(settings) + offlineNote(), false);
+        showOptionalNote(socksNote(settings) + offlineNote());
         updateConnectionFromState();
     }
 
@@ -710,7 +911,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     }
                     state.proxyEnabled = false;
                     updateConnectionFromState();
-                    showStatus('已清除代理' + offlineNote(), false);
+                    showOptionalNote(offlineNote());
                 });
                 return;
             }
@@ -732,7 +933,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     }
                     state.proxyEnabled = false;
                     updateConnectionFromState();
-                    showStatus('已清除代理', false);
+                    showOptionalNote(offlineNote());
                 });
             } catch (e) {
                 showStatus('代理清除失败，请检查浏览器权限或重启浏览器', true);
@@ -740,29 +941,22 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     }
 
-    function onRefresh() {
-        loadFromStorage(false).then(function() {
-            fetchRemote();
+    function startListLoad(fillFormFromSettings) {
+        const reload = ++reloadToken;
+        const generation = openTestCycle(true);
+        return loadFromStorage(fillFormFromSettings).then(function() {
+            if (reload !== reloadToken) {
+                return;
+            }
+            if (loaded) {
+                queueAutoItems(state.proxyList, generation);
+            }
+            fetchRemote(generation);
         });
     }
 
-    function regionText(record) {
-        const province = textValue(record.provinceName).trim();
-        const node = textValue(record.nodeName).trim();
-        const region = textValue(record.regionName).trim();
-        if (province) {
-            if (node && node !== province) {
-                return province + ' · ' + node;
-            }
-            return province;
-        }
-        if (region) {
-            return region;
-        }
-        if (node) {
-            return node;
-        }
-        return '';
+    function onRefresh() {
+        startListLoad(false);
     }
 
     function mapRemote(records, config) {
@@ -794,8 +988,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 scheme: creds.scheme,
                 auth: creds.auth,
                 username: creds.username,
-                password: creds.password,
-                region: regionText(item)
+                password: creds.password
             });
         });
         return list;
@@ -815,30 +1008,83 @@ document.addEventListener('DOMContentLoaded', function() {
         return '代理列表获取失败';
     }
 
-    function fetchRemote() {
-        const token = ++fetchToken;
+    function fetchRemote(generation) {
         const config = activeQueryConfig();
         let requestBody;
         try {
             requestBody = JSON.stringify(config.body);
         } catch (e) {
             showStatus('代理列表获取失败', true);
+            markRemoteSettled(generation);
             return Promise.resolve();
         }
-        return fetch(config.url, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json'
-            },
-            body: requestBody
-        }).then(function(response) {
-            return response.json();
-        }).then(function(payload) {
+        const token = ++fetchToken;
+        refreshBtn.disabled = true;
+        refreshLabel.textContent = '加载中';
+        const controller = new AbortController();
+        const timer = setTimeout(function() {
+            controller.abort();
+        }, 15000);
+        function settle() {
+            clearTimeout(timer);
             if (token !== fetchToken) {
+                return;
+            }
+            refreshBtn.disabled = false;
+            refreshLabel.textContent = '刷新';
+        }
+        function currentReply() {
+            return token === fetchToken && generation === testGeneration;
+        }
+        let request;
+        try {
+            request = fetch(config.url, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: requestBody,
+                signal: controller.signal
+            });
+        } catch (e) {
+            showStatus('代理列表获取失败', true);
+            markRemoteSettled(generation);
+            settle();
+            return Promise.resolve();
+        }
+        return request.then(function(response) {
+            return response.text().then(function(text) {
+                return { response: response, text: text };
+            });
+        }).then(function(result) {
+            if (!currentReply()) {
+                return;
+            }
+            let payload = null;
+            let parsed = false;
+            try {
+                payload = JSON.parse(result.text);
+                parsed = true;
+            } catch (e) {
+                parsed = false;
+            }
+            if (!result.response.ok) {
+                if (parsed && payload && typeof payload === 'object' && !Array.isArray(payload) && textValue(payload.message).trim()) {
+                    showStatus(apiErrorMessage(payload), true);
+                } else {
+                    showStatus('代理列表获取失败（HTTP ' + result.response.status + '）', true);
+                }
+                markRemoteSettled(generation);
+                return;
+            }
+            if (!parsed) {
+                showStatus('代理列表获取失败', true);
+                markRemoteSettled(generation);
                 return;
             }
             if (!payload || typeof payload !== 'object' || Array.isArray(payload) || (payload.status !== 0 && payload.status !== '0') || !Array.isArray(payload.data)) {
                 showStatus(apiErrorMessage(payload), true);
+                markRemoteSettled(generation);
                 return;
             }
             state.remoteList = mapRemote(payload.data, config);
@@ -847,12 +1093,217 @@ document.addEventListener('DOMContentLoaded', function() {
                 statusMessage.textContent = '';
                 statusMessage.classList.remove('is-error', 'is-ok');
             }
-        }, function() {
-            if (token !== fetchToken) {
+            queueAutoItems(state.remoteList, generation);
+            markRemoteSettled(generation);
+        }, function(error) {
+            if (!currentReply()) {
                 return;
             }
-            showStatus('代理列表获取失败', true);
+            if (error && error.name === 'AbortError') {
+                showStatus('代理列表获取超时', true);
+            } else {
+                showStatus('代理列表获取失败', true);
+            }
+            markRemoteSettled(generation);
+        }).then(settle, settle);
+    }
+
+    function testProxyMessage(item) {
+        const ip = textValue(item.ip).trim();
+        if (!usableHost(ip)) {
+            return '请输入代理 IP 或域名';
+        }
+        if (!canonicalPort(item.port)) {
+            return '端口须为 1–65535 的整数';
+        }
+        if (item.auth === true && (textValue(item.username).trim() === '' || textValue(item.password) === '')) {
+            return '请输入用户名和密码';
+        }
+        return '';
+    }
+
+    function latencyClass(ms) {
+        if (ms <= 200) {
+            return 'is-fast';
+        }
+        if (ms <= 500) {
+            return 'is-mid';
+        }
+        return 'is-slow';
+    }
+
+    function proxySettingsFrom(item) {
+        return {
+            ip: textValue(item.ip).trim(),
+            port: canonicalPort(item.port),
+            scheme: item.scheme,
+            auth: item.auth,
+            username: textValue(item.username),
+            password: textValue(item.password)
+        };
+    }
+
+    function classifyTestResponse(response, runtimeError) {
+        if (runtimeError || !response || (response.success !== true && !response.error)) {
+            return { kind: 'err', error: '连接失败' };
+        }
+        if (response.error) {
+            return { kind: 'err', error: response.error };
+        }
+        return {
+            kind: 'ok',
+            ms: response.ms,
+            ip: response.ip,
+            region: typeof response.region === 'string' ? response.region : ''
+        };
+    }
+
+    function rememberTest(item, generation, record) {
+        const key = resultKey(item);
+        const current = key ? testResults[key] : null;
+        if (!current || current.generation !== generation) {
+            return;
+        }
+        if (record.kind !== 'ok' && !record.region && current.region) {
+            record.region = current.region;
+        }
+        record.generation = generation;
+        putTest(item, record);
+        renderCombined();
+    }
+
+    function sendTest(item, generation) {
+        return new Promise(function(resolve) {
+            if (generation !== testGeneration) {
+                resolve();
+                return;
+            }
+            function finish(response, runtimeError) {
+                try {
+                    rememberTest(item, generation, classifyTestResponse(response, runtimeError));
+                } finally {
+                    resolve();
+                }
+            }
+            try {
+                chrome.runtime.sendMessage({
+                    action: 'testProxy',
+                    proxySettings: proxySettingsFrom(item)
+                }, function(response) {
+                    let runtimeError = null;
+                    try {
+                        runtimeError = chrome.runtime.lastError;
+                    } catch (e) {
+                        runtimeError = e;
+                    }
+                    finish(response, runtimeError);
+                });
+            } catch (e) {
+                finish(null, e);
+            }
         });
+    }
+
+    function enqueueTest(item, generation) {
+        if (generation !== testGeneration) {
+            return;
+        }
+        outstandingCount++;
+        testChain = testChain.then(function() {
+            if (generation !== testGeneration) {
+                return;
+            }
+            return sendTest(item, generation);
+        }).then(function() {
+            finishOutstanding(generation);
+        }, function() {
+            finishOutstanding(generation);
+        });
+    }
+
+    function finishOutstanding(generation) {
+        if (generation !== testGeneration) {
+            return;
+        }
+        outstandingCount--;
+        if (outstandingCount < 0) {
+            outstandingCount = 0;
+        }
+        if (outstandingCount === 0 && !remotePending) {
+            testing = false;
+            renderCombined();
+        }
+    }
+
+    function markRemoteSettled(generation) {
+        if (generation !== testGeneration) {
+            return;
+        }
+        remotePending = false;
+        if (outstandingCount <= 0) {
+            outstandingCount = 0;
+            testing = false;
+            renderCombined();
+        }
+    }
+
+    function openTestCycle(waitForRemote) {
+        const generation = ++testGeneration;
+        remotePending = waitForRemote && runtimeAvailable();
+        outstandingCount = 0;
+        queuedKeys = Object.create(null);
+        if (remotePending) {
+            testing = true;
+            renderCombined();
+        }
+        return generation;
+    }
+
+    function queueAutoItems(items, generation) {
+        if (!runtimeAvailable() || generation !== testGeneration) {
+            return;
+        }
+        const queue = [];
+        items.forEach(function(item) {
+            if (testProxyMessage(item)) {
+                return;
+            }
+            const key = resultKey(item);
+            if (!key || queuedKeys[key]) {
+                return;
+            }
+            queuedKeys[key] = true;
+            putTest(item, { kind: 'run', generation: generation, region: keptRegion(key) });
+            queue.push(item);
+        });
+        if (!queue.length) {
+            return;
+        }
+        testing = true;
+        renderCombined();
+        queue.forEach(function(item) {
+            enqueueTest(item, generation);
+        });
+    }
+
+    function testProxy(item) {
+        if (testing) {
+            return;
+        }
+        const invalid = testProxyMessage(item);
+        if (invalid) {
+            showStatus(invalid, true);
+            return;
+        }
+        if (!runtimeAvailable()) {
+            showStatus('当前页面没有扩展接口，无法测试代理', true);
+            return;
+        }
+        const generation = openTestCycle(false);
+        testing = true;
+        putTest(item, { kind: 'run', generation: generation, region: keptRegion(resultKey(item)) });
+        renderCombined();
+        enqueueTest(item, generation);
     }
 
     function deleteProxy(item) {
@@ -942,6 +1393,7 @@ document.addEventListener('DOMContentLoaded', function() {
         }
         whenLoaded().then(function(ok) {
             if (!ok) {
+                settingsError.textContent = storageFailureMessage();
                 return;
             }
             storageSet({ proxyQueryConfig: result.value }).then(function(saved) {
@@ -953,22 +1405,10 @@ document.addEventListener('DOMContentLoaded', function() {
                 applyRemoteCreds(result.value);
                 renderCombined();
                 closeSettings();
-                fetchRemote();
+                startListLoad(false);
             });
         });
     }
-
-    tabSettings.addEventListener('click', function() {
-        tabSettings.setAttribute('aria-selected', 'true');
-        tabList.setAttribute('aria-selected', 'false');
-        proxyIPInput.focus({ preventScroll: true });
-    });
-
-    tabList.addEventListener('click', function() {
-        tabList.setAttribute('aria-selected', 'true');
-        tabSettings.setAttribute('aria-selected', 'false');
-        proxyListPanel.focus({ preventScroll: true });
-    });
 
     schemeGroup.addEventListener('click', function(event) {
         const button = event.target.closest('[data-scheme]');
@@ -1003,6 +1443,14 @@ document.addEventListener('DOMContentLoaded', function() {
             }
             return;
         }
+        const testButton = event.target.closest('.test-btn');
+        if (testButton && proxyList.contains(testButton)) {
+            const item = findProxy(testButton.getAttribute('data-id'));
+            if (item) {
+                testProxy(item);
+            }
+            return;
+        }
         const button = event.target.closest('.use-btn');
         if (!button || !proxyList.contains(button)) {
             return;
@@ -1018,7 +1466,5 @@ document.addEventListener('DOMContentLoaded', function() {
     settingsCancel.addEventListener('click', closeSettings);
     settingsSave.addEventListener('click', onSettingsSave);
 
-    loadPromise = loadFromStorage(true).then(function() {
-        fetchRemote();
-    });
+    loadPromise = startListLoad(true);
 });
